@@ -37,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -51,6 +53,10 @@ data class SystemStatus(
     val isCharging: Boolean = false,
     val isOnline: Boolean = true
 )
+
+private enum class KeyMode {
+    ABC, SYM, KAOMOJI, EMOJI
+}
 
 @Composable
 fun LauncherScreen(
@@ -401,6 +407,16 @@ private fun AppDrawerOverlay(
     onLaunchApp: (String) -> Unit,
     onLongPressApp: (AppEntry) -> Unit
 ) {
+    val clipboard = LocalClipboardManager.current
+    var copiedNotice by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(copiedNotice) {
+        if (copiedNotice != null) {
+            delay(1500L)
+            copiedNotice = null
+        }
+    }
+
     val filtered = remember(apps, query) {
         if (query.isBlank()) apps
         else apps.filter { it.label.contains(query.trim(), ignoreCase = true) }
@@ -439,7 +455,15 @@ private fun AppDrawerOverlay(
                     style = MonoType.AppItem,
                     color = MonoColors.TextSecondary
                 )
-                if (query.isEmpty()) {
+                if (copiedNotice != null) {
+                    Text(
+                        text = "COPIED: $copiedNotice",
+                        style = MonoType.LabelMono,
+                        color = MonoColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else if (query.isEmpty()) {
                     Text(
                         text = if (cursorVisible) "_" else " ",
                         style = MonoType.AppItem,
@@ -462,8 +486,17 @@ private fun AppDrawerOverlay(
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (query.isNotEmpty()) {
+                    Text(
+                        text = "[CPY]",
+                        style = MonoType.LabelMono,
+                        color = MonoColors.TextPrimary,
+                        modifier = Modifier.clickable {
+                            clipboard.setText(AnnotatedString(query))
+                            copiedNotice = query
+                        }
+                    )
                     Text(
                         text = "[CLR]",
                         style = MonoType.LabelMono,
@@ -527,6 +560,11 @@ private fun AppDrawerOverlay(
             MonolithKeyboard(
                 canGo = filtered.isNotEmpty(),
                 onKey = { char -> onQueryChange(query + char) },
+                onCopyItem = { item ->
+                    clipboard.setText(AnnotatedString(item))
+                    copiedNotice = item
+                    onQueryChange(query + item)
+                },
                 onBackspace = {
                     if (query.isNotEmpty()) onQueryChange(query.dropLast(1))
                 },
@@ -545,20 +583,13 @@ private fun AppDrawerOverlay(
 private fun MonolithKeyboard(
     canGo: Boolean,
     onKey: (String) -> Unit,
+    onCopyItem: (String) -> Unit,
     onBackspace: () -> Unit,
     onClear: () -> Unit,
     onGo: () -> Unit,
     onHide: () -> Unit
 ) {
-    var digitsMode by remember { mutableStateOf(false) }
-
-    val row1 = if (digitsMode) {
-        listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
-    } else {
-        listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P")
-    }
-    val row2 = listOf("A", "S", "D", "F", "G", "H", "J", "K", "L")
-    val row3 = listOf("Z", "X", "C", "V", "B", "N", "M")
+    var mode by remember { mutableStateOf(KeyMode.ABC) }
 
     Column(
         modifier = Modifier
@@ -568,93 +599,190 @@ private fun MonolithKeyboard(
             .padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            row1.forEach { key ->
-                KeyCap(
-                    label = key,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onKey(key.lowercase(Locale.getDefault())) }
-                )
-            }
-        }
+        when (mode) {
+            KeyMode.ABC -> {
+                val r1 = listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P")
+                val r2 = listOf("A", "S", "D", "F", "G", "H", "J", "K", "L")
+                val r3 = listOf("Z", "X", "C", "V", "B", "N", "M")
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            row2.forEach { key ->
-                KeyCap(
-                    label = key,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onKey(key.lowercase(Locale.getDefault())) }
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            row3.forEach { key ->
-                KeyCap(
-                    label = key,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onKey(key.lowercase(Locale.getDefault())) }
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .weight(1.6f)
-                    .height(44.dp)
-                    .border(1.dp, MonoColors.Border)
-                    .background(MonoColors.SurfaceElevated)
-                    .combinedClickable(
+                KeyRow(r1) { onKey(it.lowercase(Locale.getDefault())) }
+                Box(modifier = Modifier.padding(horizontal = 14.dp)) {
+                    KeyRow(r2) { onKey(it.lowercase(Locale.getDefault())) }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    r3.forEach { key ->
+                        KeyCap(
+                            label = key,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onKey(key.lowercase(Locale.getDefault())) }
+                        )
+                    }
+                    DelKey(
+                        modifier = Modifier.weight(1.6f),
                         onClick = onBackspace,
                         onLongClick = onClear
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "DEL",
-                    style = MonoType.LabelMono,
-                    color = MonoColors.TextPrimary
+                    )
+                }
+            }
+
+            KeyMode.SYM -> {
+                val r1 = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+                val r2 = listOf("@", "#", "$", "_", "&", "-", "+", "(", ")", "/")
+                val r3 = listOf("*", "'", ":", ";", "!", "?", ".", ",")
+
+                KeyRow(r1) { onKey(it) }
+                KeyRow(r2) { onKey(it) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    r3.forEach { key ->
+                        KeyCap(
+                            label = key,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onKey(key) }
+                        )
+                    }
+                    DelKey(
+                        modifier = Modifier.weight(1.8f),
+                        onClick = onBackspace,
+                        onLongClick = onClear
+                    )
+                }
+            }
+
+            KeyMode.KAOMOJI -> {
+                val rows = listOf(
+                    listOf("T^T", "(¬_¬)", "¯\\_(ツ)_/¯", "(╥_╥)"),
+                    listOf("(•_•)", "ಠ_ಠ", "(ง'̀-'́)ง", "ʕ•ᴥ•ʔ"),
+                    listOf(">_<", "—_—", "(≧▽≦)", "(╯°□°)╯︵┻━┻")
                 )
+                rows.forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        row.forEach { doodle ->
+                            KeyCap(
+                                label = doodle,
+                                modifier = Modifier.weight(1f),
+                                isCompact = true,
+                                onClick = { onCopyItem(doodle) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            KeyMode.EMOJI -> {
+                val rows = listOf(
+                    listOf("🖤", "💀", "⚡", "🔥", "⚔️", "🌙"),
+                    listOf("👁️", "✅", "❌", "📌", "🔒", "🎯"),
+                    listOf("💻", "📱", "🎧", "☕", "🥀", "🗿")
+                )
+                rows.forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        row.forEach { emo ->
+                            KeyCap(
+                                label = emo,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onCopyItem(emo) }
+                            )
+                        }
+                    }
+                }
             }
         }
 
+        // Bottom control row
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             KeyCap(
-                label = if (digitsMode) "ABC" else "123",
-                modifier = Modifier.weight(1.3f),
+                label = if (mode == KeyMode.SYM) "ABC" else "123",
+                modifier = Modifier.weight(1.2f),
                 isAction = true,
-                onClick = { digitsMode = !digitsMode }
+                onClick = { mode = if (mode == KeyMode.SYM) KeyMode.ABC else KeyMode.SYM }
+            )
+            KeyCap(
+                label = if (mode == KeyMode.KAOMOJI) "ABC" else "^_^",
+                modifier = Modifier.weight(1.1f),
+                isAction = true,
+                onClick = { mode = if (mode == KeyMode.KAOMOJI) KeyMode.ABC else KeyMode.KAOMOJI }
+            )
+            KeyCap(
+                label = if (mode == KeyMode.EMOJI) "ABC" else "EMO",
+                modifier = Modifier.weight(1.1f),
+                isAction = true,
+                onClick = { mode = if (mode == KeyMode.EMOJI) KeyMode.ABC else KeyMode.EMOJI }
             )
             KeyCap(
                 label = "SPACE",
-                modifier = Modifier.weight(3f),
+                modifier = Modifier.weight(2.2f),
                 onClick = { onKey(" ") }
             )
             KeyCap(
                 label = "v",
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(0.9f),
                 isAction = true,
                 onClick = onHide
             )
             KeyCap(
                 label = "GO",
-                modifier = Modifier.weight(1.5f),
+                modifier = Modifier.weight(1.3f),
                 isHighlighted = canGo,
                 onClick = onGo
             )
         }
+    }
+}
+
+@Composable
+private fun KeyRow(keys: List<String>, onKey: (String) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        keys.forEach { key ->
+            KeyCap(
+                label = key,
+                modifier = Modifier.weight(1f),
+                onClick = { onKey(key) }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DelKey(
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .height(44.dp)
+            .border(1.dp, MonoColors.Border)
+            .background(MonoColors.SurfaceElevated)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "DEL",
+            style = MonoType.LabelMono,
+            color = MonoColors.TextPrimary
+        )
     }
 }
 
@@ -664,6 +792,7 @@ private fun KeyCap(
     modifier: Modifier = Modifier,
     isAction: Boolean = false,
     isHighlighted: Boolean = false,
+    isCompact: Boolean = false,
     onClick: () -> Unit
 ) {
     val borderColor = if (isHighlighted) MonoColors.BorderActive else MonoColors.Border
@@ -677,13 +806,16 @@ private fun KeyCap(
             .height(44.dp)
             .border(1.dp, borderColor)
             .background(bgColor)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .padding(horizontal = 2.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            style = if (label.length > 1) MonoType.LabelMono else MonoType.AppItem,
-            color = MonoColors.TextPrimary
+            style = if (isCompact || label.length > 1) MonoType.LabelMono else MonoType.AppItem,
+            color = MonoColors.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
