@@ -20,16 +20,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,11 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -73,7 +65,7 @@ fun LauncherScreen(
     onOpenHomeSettings: () -> Unit
 ) {
     var drawerOpen by remember { mutableStateOf(false) }
-    var autoFocusSearch by remember { mutableStateOf(false) }
+    var showKeyboard by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedAppForMenu by remember { mutableStateOf<AppEntry?>(null) }
 
@@ -96,6 +88,7 @@ fun LauncherScreen(
 
     BackHandler(enabled = drawerOpen) {
         drawerOpen = false
+        showKeyboard = false
         searchQuery = ""
     }
 
@@ -112,7 +105,7 @@ fun LauncherScreen(
                 .pointerInput(Unit) {
                     detectVerticalDragGestures { _, dragAmount ->
                         if (dragAmount < -28f) {
-                            autoFocusSearch = false
+                            showKeyboard = false
                             drawerOpen = true
                         }
                     }
@@ -238,7 +231,7 @@ fun LauncherScreen(
                             .border(1.dp, MonoColors.Border)
                             .background(MonoColors.Surface)
                             .clickable {
-                                autoFocusSearch = false
+                                showKeyboard = false
                                 drawerOpen = true
                             }
                             .padding(vertical = 14.dp),
@@ -257,7 +250,7 @@ fun LauncherScreen(
                             .border(1.dp, MonoColors.BorderActive)
                             .background(MonoColors.SurfaceElevated)
                             .clickable {
-                                autoFocusSearch = true
+                                showKeyboard = true
                                 drawerOpen = true
                             }
                             .padding(vertical = 14.dp),
@@ -281,14 +274,17 @@ fun LauncherScreen(
             AppDrawerOverlay(
                 apps = apps,
                 query = searchQuery,
-                autoFocus = autoFocusSearch,
+                keyboardVisible = showKeyboard,
+                onToggleKeyboard = { showKeyboard = !showKeyboard },
                 onQueryChange = { searchQuery = it },
                 onClose = {
                     drawerOpen = false
+                    showKeyboard = false
                     searchQuery = ""
                 },
                 onLaunchApp = { pkg ->
                     drawerOpen = false
+                    showKeyboard = false
                     searchQuery = ""
                     onLaunchApp(pkg)
                 },
@@ -398,21 +394,23 @@ private fun PinnedAppRow(
 private fun AppDrawerOverlay(
     apps: List<AppEntry>,
     query: String,
-    autoFocus: Boolean,
+    keyboardVisible: Boolean,
+    onToggleKeyboard: () -> Unit,
     onQueryChange: (String) -> Unit,
     onClose: () -> Unit,
     onLaunchApp: (String) -> Unit,
     onLongPressApp: (AppEntry) -> Unit
 ) {
-    val focusRequester = remember { FocusRequester() }
     val filtered = remember(apps, query) {
         if (query.isBlank()) apps
         else apps.filter { it.label.contains(query.trim(), ignoreCase = true) }
     }
 
-    LaunchedEffect(autoFocus) {
-        if (autoFocus) {
-            focusRequester.requestFocus()
+    var cursorVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            cursorVisible = !cursorVisible
+            delay(500L)
         }
     }
 
@@ -420,7 +418,6 @@ private fun AppDrawerOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(MonoColors.Black)
-            .imePadding()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         Row(
@@ -428,6 +425,7 @@ private fun AppDrawerOverlay(
                 .fillMaxWidth()
                 .border(1.dp, MonoColors.BorderActive)
                 .background(MonoColors.Surface)
+                .clickable { onToggleKeyboard() }
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -441,48 +439,53 @@ private fun AppDrawerOverlay(
                     style = MonoType.AppItem,
                     color = MonoColors.TextSecondary
                 )
-                Box(modifier = Modifier.weight(1f)) {
-                    if (query.isEmpty()) {
-                        Text(
-                            text = "FILTER PACKAGES...",
-                            style = MonoType.AppItem,
-                            color = MonoColors.TextMuted
-                        )
-                    }
-                    BasicTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        singleLine = true,
-                        textStyle = MonoType.AppItem,
-                        cursorBrush = SolidColor(MonoColors.TextPrimary),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(
-                            onGo = {
-                                if (filtered.size == 1) {
-                                    onLaunchApp(filtered.first().packageName)
-                                }
-                            }
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focusRequester)
+                if (query.isEmpty()) {
+                    Text(
+                        text = if (cursorVisible) "_" else " ",
+                        style = MonoType.AppItem,
+                        color = MonoColors.TextPrimary
+                    )
+                    Text(
+                        text = " FILTER PACKAGES",
+                        style = MonoType.AppItem,
+                        color = MonoColors.TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Text(
+                        text = query + if (cursorVisible) "_" else "",
+                        style = MonoType.AppItem,
+                        color = MonoColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = "[ESC]",
-                style = MonoType.LabelMono,
-                color = MonoColors.TextSecondary,
-                modifier = Modifier.clickable { onClose() }
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (query.isNotEmpty()) {
+                    Text(
+                        text = "[CLR]",
+                        style = MonoType.LabelMono,
+                        color = MonoColors.TextSecondary,
+                        modifier = Modifier.clickable { onQueryChange("") }
+                    )
+                }
+                Text(
+                    text = "[ESC]",
+                    style = MonoType.LabelMono,
+                    color = MonoColors.TextSecondary,
+                    modifier = Modifier.clickable { onClose() }
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
 
         LazyColumn(
             modifier = Modifier
-                .fillMaxSize()
+                .weight(1f)
+                .fillMaxWidth()
                 .border(1.dp, MonoColors.Border)
                 .background(MonoColors.Surface)
         ) {
@@ -518,6 +521,170 @@ private fun AppDrawerOverlay(
                 }
             }
         }
+
+        if (keyboardVisible) {
+            Spacer(modifier = Modifier.height(10.dp))
+            MonolithKeyboard(
+                canGo = filtered.isNotEmpty(),
+                onKey = { char -> onQueryChange(query + char) },
+                onBackspace = {
+                    if (query.isNotEmpty()) onQueryChange(query.dropLast(1))
+                },
+                onClear = { onQueryChange("") },
+                onGo = {
+                    filtered.firstOrNull()?.let { onLaunchApp(it.packageName) }
+                },
+                onHide = onToggleKeyboard
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MonolithKeyboard(
+    canGo: Boolean,
+    onKey: (String) -> Unit,
+    onBackspace: () -> Unit,
+    onClear: () -> Unit,
+    onGo: () -> Unit,
+    onHide: () -> Unit
+) {
+    var digitsMode by remember { mutableStateOf(false) }
+
+    val row1 = if (digitsMode) {
+        listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+    } else {
+        listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P")
+    }
+    val row2 = listOf("A", "S", "D", "F", "G", "H", "J", "K", "L")
+    val row3 = listOf("Z", "X", "C", "V", "B", "N", "M")
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MonoColors.Border)
+            .background(MonoColors.Black)
+            .padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            row1.forEach { key ->
+                KeyCap(
+                    label = key,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onKey(key.lowercase(Locale.getDefault())) }
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            row2.forEach { key ->
+                KeyCap(
+                    label = key,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onKey(key.lowercase(Locale.getDefault())) }
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            row3.forEach { key ->
+                KeyCap(
+                    label = key,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onKey(key.lowercase(Locale.getDefault())) }
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1.6f)
+                    .height(44.dp)
+                    .border(1.dp, MonoColors.Border)
+                    .background(MonoColors.SurfaceElevated)
+                    .combinedClickable(
+                        onClick = onBackspace,
+                        onLongClick = onClear
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "DEL",
+                    style = MonoType.LabelMono,
+                    color = MonoColors.TextPrimary
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            KeyCap(
+                label = if (digitsMode) "ABC" else "123",
+                modifier = Modifier.weight(1.3f),
+                isAction = true,
+                onClick = { digitsMode = !digitsMode }
+            )
+            KeyCap(
+                label = "SPACE",
+                modifier = Modifier.weight(3f),
+                onClick = { onKey(" ") }
+            )
+            KeyCap(
+                label = "v",
+                modifier = Modifier.weight(1f),
+                isAction = true,
+                onClick = onHide
+            )
+            KeyCap(
+                label = "GO",
+                modifier = Modifier.weight(1.5f),
+                isHighlighted = canGo,
+                onClick = onGo
+            )
+        }
+    }
+}
+
+@Composable
+private fun KeyCap(
+    label: String,
+    modifier: Modifier = Modifier,
+    isAction: Boolean = false,
+    isHighlighted: Boolean = false,
+    onClick: () -> Unit
+) {
+    val borderColor = if (isHighlighted) MonoColors.BorderActive else MonoColors.Border
+    val bgColor = when {
+        isHighlighted -> MonoColors.SurfaceElevated
+        isAction -> MonoColors.Black
+        else -> MonoColors.Surface
+    }
+    Box(
+        modifier = modifier
+            .height(44.dp)
+            .border(1.dp, borderColor)
+            .background(bgColor)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = if (label.length > 1) MonoType.LabelMono else MonoType.AppItem,
+            color = MonoColors.TextPrimary
+        )
     }
 }
 
